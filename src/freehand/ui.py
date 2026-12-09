@@ -356,7 +356,7 @@ class Md(Markdown):
 
     def __init__(self, text: str, code_theme: Any = "ansi_dark") -> None:
         # show links as text and address: terminal hyperlinks (OSC 8) came out of the full screen as "8;id=…;https://…"
-        super().__init__(text, code_theme=code_theme, hyperlinks=False)
+        super().__init__(clean(text), code_theme=code_theme, hyperlinks=False)
 
 
 class Deferred:
@@ -433,6 +433,12 @@ ESCAPES = re.compile(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x
 def plain_line(line: str) -> str:
     """A line of a command's output as text to show in a cell grid: its colours and other escapes left out."""
     return ESCAPES.sub("", line.expandtabs(4))
+
+
+def clean(text: Any) -> str:
+    """Text from the model or a command with terminal control sequences removed: written raw, they act on the
+    terminal (clear the screen, move the cursor, set the clipboard) instead of being read. Newlines and tabs stay."""
+    return ESCAPES.sub("", str(text))
 
 
 def paste_lines(data: str) -> int:
@@ -732,7 +738,7 @@ class Renderer:
         for i, line in enumerate(lines):
             t.append("\n" if i else "")
             t.append(indent, style="rule")
-            t.append(self.fit(line, len(INDENT) + 1), style=style_)
+            t.append(self.fit(clean(line), len(INDENT) + 1), style=style_)
         return t
 
     # ---- streamed text ------------------------------------------------------------------------------------------ #
@@ -785,7 +791,7 @@ class Renderer:
         if kind == "reasoning":
             self.flush_md()
             if line.strip():
-                self.c.print(self.threaded(Text(line, style="dim italic"), Text(PIPE + " ", style="rule")))
+                self.c.print(self.threaded(Text(clean(line), style="dim italic"), Text(PIPE + " ", style="rule")))
             return
         stripped = line.strip()
         if stripped.startswith(("```", "~~~")):
@@ -911,11 +917,11 @@ class Renderer:
             return
         self.close_line()
         self.gap("reasoning")
-        self.c.print(Text(" ◇ " + (past_tense(title) if finished else title)))
+        self.c.print(Text(" ◇ " + clean(past_tense(title) if finished else title)))
         if self.thinking == "full":
             for line in body.splitlines():
                 if line.strip():                          # under its title, which starts a cell left of a reply
-                    self.c.print(self.threaded(Text(line, style="dim italic"), Text(PIPE + " ", style="rule")))
+                    self.c.print(self.threaded(Text(clean(line), style="dim italic"), Text(PIPE + " ", style="rule")))
         self.spinner.start("thinking")
 
     # ---- people ------------------------------------------------------------------------------------------------- #
@@ -925,7 +931,7 @@ class Renderer:
         lines = text.splitlines() or [""]
         if len(lines) > 12:            # the end stays in sight: a question asked after a long paste is there
             lines = lines[:6] + [f"… {len(lines) - 9} more lines"] + lines[-3:]
-        body = Text("\n".join(lines), style="bold")
+        body = Text("\n".join(clean(line) for line in lines), style="bold")
         for label in attachments or []:
             body.append("\n⎿  " + label, style="dim")
         # a shaded band across the full width sets what you sent apart from the thread (the input stays clear)
@@ -943,12 +949,12 @@ class Renderer:
         not to the model, and its answer follows right under it."""
         self.close_line()
         self.gap("command", aside=True)
-        self.c.print(Deferred(lambda: gutter(self.c, Text(" › ", style="accent.bold"), Text(text))))
+        self.c.print(Deferred(lambda: gutter(self.c, Text(" › ", style="accent.bold"), Text(clean(text)))))
 
     def shell(self, command: str, rc: int, output: str) -> None:
         self.gap("shell")
         head = Text(" ! ", style="shell.bold")
-        head.append(command, style="shell")
+        head.append(clean(command), style="shell")
         self.c.print(head)
         # your own command between turns has no thread to hang on
         # you ran it to see it: most of a screen of it stays in sight, not the model's six lines
@@ -966,7 +972,7 @@ class Renderer:
     def notice(self, text: str, style_: str = "dim") -> None:
         self.close_line()
         self.gap("notice", aside=True)
-        self.c.print(self.threaded(Text(text, style=style_)))
+        self.c.print(self.threaded(Text(clean(text), style=style_)))
 
     def interrupted(self) -> None:
         if self.group and self.group.calls and self.group.calls[-1]["result"] is None:
@@ -981,7 +987,7 @@ class Renderer:
         """A tool call as (style, text) pieces that fit in *room* cells: $ and the command (its first line, cut
         where the room ends), or the tool's name and arguments."""
         if name == "bash":
-            lines = str(args.get("command", "")).strip().splitlines() or [""]
+            lines = clean(args.get("command", "")).strip().splitlines() or [""]
             notes = []
             if len(lines) > 1:
                 notes.append(("dim", f" +{len(lines) - 1} line{'s' * (len(lines) > 2)}"))
@@ -992,7 +998,7 @@ class Renderer:
                 pass
             room -= 2 + sum(len(text) for _, text in notes)
             return [("shell", "$ "), ("", tui.fit(lines[0], max(room, 12))), *notes]
-        shown = tui.fit(json.dumps(args, ensure_ascii=False), max(room - len(str(name)) - 2, 12))
+        shown = tui.fit(clean(json.dumps(args, ensure_ascii=False)), max(room - len(str(name)) - 2, 12))
         return [("bold", str(name)), ("", f"({shown})")]
 
     def header(self, name: str, args: dict[str, Any], meta: Text | None = None,
@@ -1104,7 +1110,7 @@ class Renderer:
         for line in tail_lines(body, FAILED_LINES, hint):
             t.append("\n")
             t.append(PIPE + "      ", style="rule")
-            t.append(self.fit(line, 9), style="dim")
+            t.append(self.fit(clean(line), 9), style="dim")
         return t
 
     def group_detail(self, g: Commands) -> Text:
@@ -1125,7 +1131,7 @@ class Renderer:
             for line in str(c["args"].get("command", "")).strip().splitlines()[1:]:
                 t.append("\n")
                 t.append(PIPE + "  ", style="rule")
-                t.append(self.fit("  " + line.expandtabs(4), 5))
+                t.append(self.fit(clean("  " + line.expandtabs(4)), 5))
             if c["result"] is None and not body.strip():
                 continue
             lines = body.rstrip("\n").splitlines() or ["(no output)"]
@@ -1134,7 +1140,7 @@ class Renderer:
             for line in lines:
                 t.append("\n")
                 t.append(INDENT, style="rule")
-                t.append(self.fit(line, len(INDENT) + 1), style="dim")
+                t.append(self.fit(clean(line), len(INDENT) + 1), style="dim")
         return t
 
     def result(self, name: str, args: dict[str, Any], ok: bool, lines: list[str]) -> None:
@@ -1155,7 +1161,7 @@ class Renderer:
             if status:
                 out.append("\n")
                 out.append(indent, style="rule")
-                out.append(status, style="err")
+                out.append(clean(status), style="err")
             return out
         self.c.print(Deferred(build))
 
@@ -2097,7 +2103,7 @@ class Interactive:
             self.asking = None
 
     def say(self, text: str, style_: str = "") -> None:
-        self.renderer.info(Text(text, style=style_))
+        self.renderer.info(Text(clean(text), style=style_))
 
     # ---- rewind (Esc Esc) ------------------------------------------------------------------------------------------ #
     def messages(self) -> list[dict[str, Any]]:
@@ -2606,7 +2612,14 @@ class Interactive:
             return not missing
         if pick == 4:
             import argparse
-            cli.login_copilot(argparse.Namespace(no_browser=False, default=True))
+            from freehand.runtime import copilot
+            # The question `freehand login copilot` asks, put before any device code is shown.
+            if self.select("Keep the GitHub sign-in in a file?", [("Continue", "shows a GitHub device code next"),
+                                                                 ("Cancel", "nothing is saved")],
+                           filterable=False, subtitle=copilot.storage_notice()) == 0:
+                cli.login_copilot(argparse.Namespace(no_browser=False, default=True, allow_plaintext=True))
+            else:
+                self.say("Copilot sign-in cancelled; nothing was saved.", "dim")
         elif pick == 0:
             self.login_chatgpt()
         elif pick in (1, 2):
