@@ -6,6 +6,20 @@ All notable changes to Freehand are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Context compaction has a last-resort fallback: while automatic summaries are off, Freehand summarizes once only
+  when the context would no longer fit the model's window (or the service reports an overflow), instead of ending
+  the turn as *context full*. Models that manage their own context never reach it.
+
+### Fixed
+- Copying a selection with the mouse in the terminal keeps the text as it was written: lines wrapped to fit the
+  terminal's width are joined again, and your own messages are copied without the indent beside them. The
+  selection now includes the character the drag ends on, and the highlight covers only the text that is copied
+  (#217).
+- Persistent MCP servers report socket timeouts and invalid proxy replies as single-line errors instead of Python
+  tracebacks, apply caller timeouts on daemon requests, and no longer wait out the timeout on calls after a
+  server closes standard output (#182).
+
 ## [0.1.4] - 2026-12-08
 
 ### Added

@@ -756,6 +756,11 @@ def test_wrapped_web_links_keep_the_full_target_after_resize(kind):
             else:
                 assert "Documentation" in "".join(log.plain(n) for n in range(log._count()))
             assert all("\x1b" not in log.plain(n) for n in range(log._count()))
+            if kind == "bare":
+                last = log._count() - 1
+                log.sel = ((0, 0), (last, get_cwidth(log.plain(last)) - 1))
+                assert log.selected() == f"{url} unlinked"
+                log.sel = None
 
 
 def test_only_validated_web_links_survive_in_the_screen_log():
@@ -787,5 +792,5 @@ def test_log_repaints_when_a_link_target_changes_without_changing_its_text():
             data = stream.getvalue()
             assert f"{tui.LINK_OSC};https://{host}.example.test\x1b\\" in data
             assert tui.LINK_END in data
-        log.sel = ((0, 0), (0, 10))
+        log.sel = ((0, 0), (0, 9))
         assert log.selected() == "same label"
